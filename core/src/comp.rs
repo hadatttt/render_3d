@@ -1,5 +1,5 @@
 //! Buoc 2: chieu clip len vung man hinh phang, cong them phan chieu kinh da co trong than may.
-use crate::scene::{SH, SR, SW, Y0};
+use crate::scene::{ISLAND, SH, SR, SW, Y0};
 use jolteon_ir::{Camera, Vec3};
 
 pub struct Lut { lin: Vec<f32>, enc: Vec<u8> }
@@ -101,6 +101,18 @@ pub fn composite(px: &mut [u8], w: usize, h: usize, cam: &Camera, clip: &[u8], c
                     let g = if qx > 0.0 && qz > 0.0 { let n = (qx * qx + qz * qz).sqrt(); (qx / n * a.signum(), qz / n * b.signum()) } else if qx > qz { (1.0, 0.0) } else { (0.0, 1.0) };
                     let foot = ((dx.0 * g.0 + dx.1 * g.1).powi(2) + (dy.0 * g.0 + dy.1 * g.1).powi(2)).sqrt();
                     cov = (0.5 - sd / foot).clamp(0.0, 1.0);
+                    if cov <= 0.0 { continue; }
+                }
+                // Dynamic Island nam cao hon man hinh mot chut nen tinh tren mat phang rieng.
+                let (iw, ih, iz, iy) = ISLAND;
+                let t = (iy - v.o.y) / (Y0 - v.o.y);
+                let (ia, ib) = (v.o.x + (a - v.o.x) * t, v.o.z + (b - v.o.z) * t - iz);
+                if ib.abs() < ih * 1.5 && ia.abs() < iw * 1.2 {
+                    let ex = (ia.abs() - iw + ih).max(0.0);
+                    let d = (ex * ex + ib * ib).sqrt();
+                    let g = (ex / d.max(1e-6) * ia.signum(), ib / d.max(1e-6));
+                    let foot = ((dx.0 * g.0 + dx.1 * g.1).powi(2) + (dy.0 * g.0 + dy.1 * g.1).powi(2)).sqrt();
+                    cov *= (0.5 + (d - ih) / foot).clamp(0.0, 1.0);
                     if cov <= 0.0 { continue; }
                 }
                 let (major, n, l) = footprint(dx, dy, cw as f32, ch as f32);

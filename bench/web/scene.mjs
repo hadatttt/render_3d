@@ -7,7 +7,7 @@ const smooth = (x) => { x = Math.min(Math.max(x, 0), 1); return x * x * (3 - 2 *
 function orbit(id, f) {
   const t = f / 30;
   if (id === 'gs1') { const e = 1 - (1 - Math.min(t / 1.8, 1)) ** 3; return [-62 + 82 * e - 3.125 * Math.max(t - 1.8, 0), 6, 4.1 - 0.85 * e, 0, 0]; }
-  if (id === 'gs2') return [t * 60, 4, 3.6, 0, 0];
+  if (id.startsWith('gs2')) return [t * 60, 4, 3.6, 0, 0];
   const z = smooth((t - 2.5) / 2);
   return [-38 + 16 * smooth(t / 2.5) + 6 * z, 5 - 2 * z, 3.9 - 2.5 * z, 0.12 * z, 0.38 * z];
 }
@@ -17,7 +17,7 @@ export async function createScene({ id, w, h, base, canvas, screen = true }) {
   renderer.setPixelRatio(1); renderer.setSize(w, h, false); renderer.toneMapping = THREE.NoToneMapping;
   const gl = renderer.getContext(); const info = gl.getExtension('WEBGL_debug_renderer_info');
   const scene = new THREE.Scene();
-  const [hdr, bg, gltf] = await Promise.all([new RGBELoader().loadAsync(`${base}/env_y.hdr`), new THREE.TextureLoader().loadAsync(`${base}/bg_${id}.png`), new GLTFLoader().loadAsync(`${base}/blank_${id}.glb`)]);
+  const [hdr, bg, gltf] = await Promise.all([new RGBELoader().loadAsync(`${base}/env_y.hdr`), new THREE.TextureLoader().loadAsync(`${base}/bg_${id}.png`), new GLTFLoader().loadAsync(`${base}/${id === 'gs2c' ? 'phone_clay' : 'phone_real'}.glb`)]);
   hdr.mapping = THREE.EquirectangularReflectionMapping;
   scene.environment = new THREE.PMREMGenerator(renderer).fromEquirectangular(hdr).texture;
   bg.colorSpace = THREE.SRGBColorSpace; scene.background = bg; scene.add(gltf.scene);

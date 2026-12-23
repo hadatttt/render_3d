@@ -1,65 +1,10 @@
-"""Tạo tài nguyên dùng chung cho mọi bên đo: mô hình, ánh sáng, nền, clip. Chạy: python tools/make_assets.py <font> <font_bold>"""
-import io, json, math, struct, subprocess, sys
+"""Tạo tài nguyên dùng chung cho mọi bên đo: ánh sáng, nền, clip. Chạy: python tools/make_assets.py <font> <font_bold>"""
+import math, os, subprocess, sys
 from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 A = Path(__file__).resolve().parent.parent / "assets"
 A.mkdir(exist_ok=True)
-
-# ---------- mô hình (Y hướng lên, mặt trước +Z)
-def outline(w, h, r, n=16):
-    p = []
-    for cx, cy, a0 in ((w/2-r, h/2-r, 0), (-w/2+r, h/2-r, 90), (-w/2+r, -h/2+r, 180), (w/2-r, -h/2+r, 270)):
-        for k in range(n+1):
-            a = math.radians(a0 + 90*k/n); p.append((cx+r*math.cos(a), cy+r*math.sin(a), math.cos(a), math.sin(a)))
-    return p
-def solid(w, h, r, z0, z1, e, ox=0, oy=0, steps=6):
-    O = outline(w, h, r); N = len(O); P, Q, I, rings = [], [], [], []
-    for s in range(steps+1): t = math.radians(-90+90*s/steps); rings.append((z0+e+e*math.sin(t), e*(1-math.cos(t)), t))
-    for s in range(steps+1): t = math.radians(90*s/steps); rings.append((z1-e+e*math.sin(t), e*(1-math.cos(t)), t))
-    for z, ins, t in rings:
-        for x, y, nx, ny in O: P.append((ox+x-nx*ins, oy+y-ny*ins, z)); Q.append((nx*math.cos(t), ny*math.cos(t), math.sin(t)))
-    for j in range(len(rings)-1):
-        for i in range(N):
-            a = j*N+i; b = j*N+(i+1) % N; I += [a, b, b+N, a, b+N, a+N]
-    for z, sg in ((z0, -1), (z1, 1)):
-        c = len(P); P.append((ox, oy, z)); Q.append((0, 0, sg))
-        for x, y, nx, ny in O: P.append((ox+x-nx*e, oy+y-ny*e, z)); Q.append((0, 0, sg))
-        for i in range(N):
-            a = c+1+i; b = c+1+(i+1) % N; I += [c, a, b] if sg > 0 else [c, b, a]
-    return P, Q, [(0, 0)]*len(P), I
-def flat(w, h, r, z):
-    O = outline(w, h, r); N = len(O); P = [(0, 0, z)] + [(x, y, z) for x, y, _, _ in O]
-    return P, [(0, 0, 1)]*len(P), [(.5+x/w, .5-y/h) for x, y, _ in P], [v for i in range(N) for v in (0, 1+i, 1+(i+1) % N)]
-def phone(kind, clay):
-    w, h, t = .7394, 1.5, .08
-    ps = [("body", solid(w, h, .12 if kind == "pro" else .108, -t/2, t/2, .014 if kind == "pro" else .024), 0),
-          ("glass", flat(w-.03, h-.03, .108 if kind == "pro" else .1, t/2+.0006), 1), ("screen", flat(w-.06, h-.06, .095, t/2+.0012), 2)]
-    if kind == "pro":
-        ps.append(("bump", solid(.33, .33, .08, -t/2-.02, -t/2+.01, .008, .17, .55), 0))
-        lens = ((.10, .62), (.10, .48), (.24, .55))
-    else:
-        ps.append(("bump", solid(.17, .47, .08, -t/2-.018, -t/2+.01, .008, .24, .47), 0))
-        lens = ((.24, .62), (.24, .47), (.24, .32))
-    for k, (x, y) in enumerate(lens): ps.append((f"lens{k}", solid(.11, .11, .0549, -t/2-.034, -t/2, .006, x, y), 1))
-    ps.append(("key0", solid(.012, .16, .0058, -.014, .014, .003, -w/2-.002, .28), 0)); ps.append(("key1", solid(.012, .22, .0058, -.014, .014, .003, w/2+.002, .22), 0))
-    B = bytearray(); V, Ac, M, Nd = [], [], [], []
-    def add(d, target):
-        while len(B) % 4: B.append(0)
-        V.append({"buffer": 0, "byteOffset": len(B), "byteLength": len(d), "target": target}); B.extend(d); return len(V)-1
-    for name, (P, Q, U, I), m in ps:
-        a = len(Ac); vec = lambda X, n: b"".join(struct.pack(f"<{n}f", *p) for p in X)
-        Ac.append({"bufferView": add(vec(P, 3), 34962), "componentType": 5126, "count": len(P), "type": "VEC3", "min": [min(p[i] for p in P) for i in range(3)], "max": [max(p[i] for p in P) for i in range(3)]})
-        Ac.append({"bufferView": add(vec(Q, 3), 34962), "componentType": 5126, "count": len(P), "type": "VEC3"})
-        Ac.append({"bufferView": add(vec(U, 2), 34962), "componentType": 5126, "count": len(P), "type": "VEC2"})
-        Ac.append({"bufferView": add(struct.pack(f"<{len(I)}I", *I), 34963), "componentType": 5125, "count": len(I), "type": "SCALAR"})
-        M.append({"name": name, "primitives": [{"attributes": {"POSITION": a, "NORMAL": a+1, "TEXCOORD_0": a+2}, "indices": a+3, "material": m}]}); Nd.append({"mesh": len(M)-1, "name": name})
-    mat = lambda n, c, me, ro: {"name": n, "pbrMetallicRoughness": {"baseColorFactor": c+[1], "metallicFactor": me, "roughnessFactor": ro}}
-    g = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": list(range(len(Nd)))}], "nodes": Nd, "meshes": M, "accessors": Ac, "bufferViews": V, "buffers": [{"byteLength": len(B)}],
-         "materials": [mat("clay", [.33, .24, .82], 0., .8) if clay else mat("metal", [.62, .63, .67], 1., .28), mat("blackglass", [.01, .01, .012], 0., .1), mat("screen", [0, 0, 0], 0., .1)]}
-    j = json.dumps(g).encode(); j += b" "*(-len(j) % 4)
-    return struct.pack("<III", 0x46546C67, 2, 28+len(j)+len(B)) + struct.pack("<II", len(j), 0x4E4F534A) + j + struct.pack("<II", len(B), 0x004E4942) + bytes(B)
-for s, k, c in (("gs1", "pro", False), ("gs2", "flat", True), ("gs3", "pro", False)): (A/f"blank_{s}.glb").write_bytes(phone(k, c))
 
 # ---------- ánh sáng studio: cùng một hàm theo hướng, ghi theo quy ước của từng bên
 W, H = 512, 256
@@ -83,9 +28,10 @@ for s, w, h, a, b, sy in (("gs1", 1080, 1920, (236, 226, 255), (150, 128, 232), 
     y, x = np.mgrid[0:h, 0:w]; t = (y/h*.8+x/w*.2)[..., None]; c = np.array(a)*(1-t)+np.array(b)*t
     r = np.sqrt(((x-w/2)/(min(w, h)*.36))**2+((y-h*sy)/(h*.035))**2); c = c*(1-.38*np.exp(-r**2*1.2))[..., None]
     Image.fromarray((c+.5).astype(np.uint8)).save(A/f"bg_{s}.png")
+(A/"bg_gs2c.png").write_bytes((A/"bg_gs2.png").read_bytes())
 
-# ---------- hai clip giao diện tiếng Việt, 720x1526, 30 fps, 8 giây
-CW, CH = 720, 1526
+# ---------- hai clip giao diện tiếng Việt, 720x1556, 30 fps, 8 giây
+CW, CH = 720, 1556
 F = lambda s, b=False: ImageFont.truetype(sys.argv[2 if b else 1], s)
 def page(col, title, sub, rows, cta):
     im = Image.new("RGB", (CW, 2300), (247, 248, 252)); d = ImageDraw.Draw(im)
@@ -97,7 +43,7 @@ def page(col, title, sub, rows, cta):
     return im, cta
 def frame(p, scroll, col, press):
     im = p[0].crop((0, int(scroll), CW, int(scroll)+CH)); d = ImageDraw.Draw(im)
-    d.rectangle((0, 0, CW, 58), fill=col); d.text((40, 12), "9:41", font=F(26, 1), fill="white"); d.rounded_rectangle((CW-92, 20, CW-44, 42), 6, outline="white", width=2); d.rectangle((CW-88, 24, CW-58, 38), fill="white")
+    d.rectangle((0, 0, CW, 96), fill=col); d.text((84, 32), "9:41", font=F(26, 1), fill="white"); d.rounded_rectangle((CW-140, 38, CW-92, 60), 6, outline="white", width=2); d.rectangle((CW-136, 42, CW-106, 56), fill="white")
     c = tuple(int(v*(.78 if press else 1)) for v in col); d.rounded_rectangle((44, CH-150, CW-44, CH-46), 52, fill=c); d.text((CW/2, CH-98), p[1], font=F(36, 1), fill="white", anchor="mm"); return im
 ease = lambda x: (lambda x: x*x*(3-2*x))(min(max(x, 0), 1))
 def clip(name, col, p1, p2, t_scroll, t_tap):
@@ -110,7 +56,6 @@ def clip(name, col, p1, p2, t_scroll, t_tap):
         if 0 < q < 1: o = Image.new("L", (CW, CH), 0); r = 30+50*q; ImageDraw.Draw(o).ellipse((CW/2-r, CH-98-r, CW/2+r, CH-98+r), fill=int(120*(1-q))); im.paste((255, 255, 255), (0, 0), o)
         ff.stdin.write(im.tobytes())
     ff.stdin.close(); assert ff.wait() == 0
-import os
 FF = os.environ.get("FFMPEG", "ffmpeg").split("|"); OUT = os.environ.get("CLIP_OUT", str(A))
 clip("clip_a", (91, 60, 230), ("Xin chào, bạn mới!", "Hôm nay bạn muốn học gì?", [("Từ vựng tiếng Việt", "Đã thuộc 128 từ · còn 72 từ"), ("Luyện phát âm", "Dấu hỏi, dấu ngã, dấu nặng"), ("Bài kiểm tra tuần", "Kết thúc lúc 21:30 Chủ nhật"), ("Bảng xếp hạng", "Bạn đứng thứ 5 trong nhóm"), ("Ngữ pháp cơ bản", "Thì hiện tại, quá khứ, tương lai"), ("Truyện ngắn mỗi ngày", "Những người bạn ở phố nhỏ"), ("Ôn lại lỗi sai", "Còn 9 câu cần xem lại")], "Bắt đầu học ngay"),
      ("Kết quả của bạn", "Tuyệt vời, tiếp tục nhé!", [("Độ chính xác", "Đúng 18 trên 20 câu hỏi"), ("Chuỗi ngày học", "Đã giữ được 12 ngày liên tiếp"), ("Điểm kinh nghiệm", "Thêm 240 điểm hôm nay"), ("Từ khó nhất", "Khuếch đại · nghiêng ngả"), ("Mục tiêu tiếp theo", "Hoàn thành chủ đề Ẩm thực"), ("Nhắc học", "Mỗi ngày lúc 20:00")], "Học bài tiếp theo"), .9, 2.6)

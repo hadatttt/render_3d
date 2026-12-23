@@ -25,7 +25,7 @@ fn main() {
         "body" => {
             let (k, m): (usize, usize) = (a[6].parse().unwrap(), a[7].parse().unwrap());
             let mut s = jolteon_dsl::Session::new();
-            s.load_bytes("phone", "glb", &std::fs::read(format!("{dir}/blank_{}.glb", sh.id)).unwrap()).unwrap();
+            s.load_bytes("phone", "glb", &std::fs::read(format!("{dir}/{}.glb", scene::model(sh.id))).unwrap()).unwrap();
             s.scene.env.preset = EnvPreset::Hdri(jolteon_cpu::env::load_env_image("env.hdr", &std::fs::read(format!("{dir}/env_z.hdr")).unwrap()).unwrap());
             let mut cfg = s.config;
             cfg.width = w as u32; cfg.height = h as u32; cfg.transparent_bg = true; cfg.auto_exposure = false; cfg.exposure_ev = 0.0;

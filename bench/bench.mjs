@@ -1,4 +1,4 @@
-// node bench.mjs --scenes gs1,gs2,gs3 --pairs 5 --frames 0 --variants three,threecache,native,wasm --out results
+// node bench.mjs --scenes gs1,gs2,gs2c,gs3 --pairs 5 --frames 0 --variants three,threecache,native,wasm --out results
 import { spawn, execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { cpus, totalmem, arch, availableParallelism } from 'node:os';
@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const opt = Object.fromEntries(process.argv.slice(2).join(' ').split('--').filter(Boolean).map((s) => s.trim().split(/\s+/)));
-const list = (k, d) => (opt[k] ?? d).split(',').filter(Boolean), scenes = list('scenes', 'gs1,gs2,gs3'), pairs = +(opt.pairs ?? 5), first = +(opt.start ?? 0), frames = opt.frames ?? '0', out = resolve(opt.out ?? 'results');
+const list = (k, d) => (opt[k] ?? d).split(',').filter(Boolean), scenes = list('scenes', 'gs1,gs2,gs2c,gs3'), pairs = +(opt.pairs ?? 5), first = +(opt.start ?? 0), frames = opt.frames ?? '0', out = resolve(opt.out ?? 'results');
 const PREFIX = (process.env.TASK_PREFIX ?? '').split(' ').filter(Boolean), TICK = 200, HZ = 100;
 mkdirSync(out, { recursive: true });
 const log = join(out, `runs-${scenes.join('_')}-${first}.jsonl`);

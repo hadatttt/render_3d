@@ -11,9 +11,10 @@ Các bên dùng chung mô hình, camera, ánh sáng, nền, clip và cấu hình
 
 | Cảnh | Khung hình |
 |---|---|
-| GS-1 | 1080×1920, 5 giây, vỏ kim loại, xoay rồi nghiêng nhẹ |
-| GS-2 | 1080×1080, 6 giây, vỏ Clay, xoay 360° |
-| GS-3 | 1920×1080, 8 giây, góc rộng, zoom cận, giữ yên |
+| GS-1 | 1080×1920, 5 giây, vỏ gốc, xoay rồi nghiêng nhẹ |
+| GS-2 | 1080×1080, 6 giây, vỏ gốc, xoay 360° |
+| GS-2c | Như GS-2, vỏ Clay |
+| GS-3 | 1920×1080, 8 giây, vỏ gốc, góc rộng, zoom cận, giữ yên |
 
 Chạy trên GitHub: tab Actions → bench → Run workflow. Máy ARM64 bị giới hạn còn 2 nhân và 8 GB RAM để gần với sandbox.
 
@@ -32,5 +33,7 @@ Kết quả đã đo: [ket-qua](ket-qua/README.md).
 
 - Lõi Rust có tính thêm bóng khuất (GTAO), Three.js thì không.
 - Three.js khử răng cưa bằng MSAA 4x; lõi Rust dùng FXAA cho thân máy và tính độ phủ cho mép màn hình.
+
+Mô hình điện thoại: "iPhone 15 Pro Max" của Polyman_3D, giấy phép [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), đã chỉnh bằng `tools/prepare_phone.py` (đổi tỷ lệ, bỏ bớt bộ UV phụ, thêm bản vỏ Clay). Đây không phải tài sản chính thức của Apple.
 
 Lõi dựng thân máy dựa trên [jolteon](https://github.com/ffmad/jolteon) (MIT), xem `vendor/jolteon`.
