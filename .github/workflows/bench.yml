@@ -1,0 +1,77 @@
+name: bench
+on:
+  workflow_dispatch:
+    inputs:
+      pairs: { description: Số cặp mỗi cảnh, default: '5' }
+      frames: { description: Giới hạn số khung (0 = đủ), default: '0' }
+  push: { branches: [main], paths: ['core/**', 'vendor/**', 'bench/**', 'assets/**', '.github/workflows/bench.yml'] }
+concurrency: { group: bench, cancel-in-progress: true }
+permissions: { contents: read }
+env:
+  # Đẩy mã lên chỉ chạy bản rút gọn để bắt lỗi; chạy đủ bằng workflow_dispatch.
+  PAIRS: ${{ inputs.pairs || '1' }}
+  FRAMES: ${{ inputs.frames || '12' }}
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    outputs: { matrix: '${{ steps.m.outputs.matrix }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add aarch64-unknown-linux-musl wasm32-wasip1
+      - run: cargo test --release -p mockup
+      - run: cargo build --release -p mockup --target aarch64-unknown-linux-musl
+      - run: RUSTFLAGS="-C target-feature=+simd128" cargo build --release -p mockup --target wasm32-wasip1
+      - run: |
+          mkdir -p bin && cp target/aarch64-unknown-linux-musl/release/mockup target/wasm32-wasip1/release/mockup.wasm bin/
+          cd bench && npm i --no-audit --no-fund && cd ..
+          mkdir -p dist/mockup-bench && cp -r bin assets README.md dist/mockup-bench/ && mkdir dist/mockup-bench/bench && cp -r bench/*.mjs bench/package.json bench/web bench/node_modules dist/mockup-bench/bench/
+          tar czf mockup-bench.tar.gz -C dist mockup-bench && ls -l bin mockup-bench.tar.gz
+      - uses: actions/upload-artifact@v4
+        with: { name: mockup-bench-arm64, path: mockup-bench.tar.gz }
+      - id: m
+        run: echo "matrix=$(node -p "JSON.stringify({scene:['gs1','gs2','gs3'],pair:[...Array(+process.env.PAIRS).keys()]})")" >> "$GITHUB_OUTPUT"
+  bench:
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    strategy: { fail-fast: false, matrix: '${{ fromJSON(needs.build.outputs.matrix) }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v4
+        with: { name: mockup-bench-arm64 }
+      - run: tar xzf mockup-bench.tar.gz
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+          npm i --prefix /tmp/pw playwright@1 --no-audit --no-fund
+          (cd /tmp/pw && npx playwright install --with-deps chromium-headless-shell >/dev/null)
+          C=$(find ~/.cache/ms-playwright -type f \( -name 'headless_shell' -o -name 'chrome-headless-shell' \) | head -1); echo "CHROME=$C" >> "$GITHUB_ENV"; "$C" --version; lscpu | head -20
+      - if: matrix.scene == 'gs1'
+        run: |
+          cp -r bench/remotion mockup-bench/bench/remotion && cd mockup-bench/bench/remotion && npm i --no-audit --no-fund
+          npx remotion bundle src/index.jsx --out-dir build --public-dir ../../assets --log=error && ls build | head
+      # Giả lập sandbox: 2 nhân, 8 GB RAM, không swap
+      - run: |
+          cd mockup-bench
+          sudo systemd-run --scope -q -p MemoryMax=8G -p MemorySwapMax=0 --uid=$(id -u) --gid=$(id -g) --setenv=CHROME="$CHROME" --setenv=PATH="$PATH" --setenv=HOME="$HOME" --setenv=TASK_PREFIX="taskset -c 0,1" --setenv=WORK=/tmp \
+            node bench/bench.mjs --scenes ${{ matrix.scene }} --pairs 1 --start ${{ matrix.pair }} --frames $FRAMES --variants three,threecache,native,wasm,remotion --out results
+      - if: always()
+        run: |
+          cd mockup-bench/results
+          node ../bench/report.mjs . | tee -a "$GITHUB_STEP_SUMMARY" || true
+          if [ "${{ matrix.pair }}" != 0 ]; then rm -rf video; else cd video; for v in *.mp4; do for f in 9 75 130 170 230; do ffmpeg -v error -y -i "$v" -vf "select=eq(n\,$f)" -frames:v 1 "${v%.mp4}-$f.png" || true; done; done; fi
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: 'result-${{ matrix.scene }}-${{ matrix.pair }}', path: mockup-bench/results }
+  report:
+    needs: bench
+    if: always()
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'result-*', path: all }
+      - run: node bench/report.mjs all | tee report.md >> "$GITHUB_STEP_SUMMARY"; cat report.md
+      - uses: actions/upload-artifact@v4
+        with: { name: report, path: report.md }

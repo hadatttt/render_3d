@@ -1,0 +1,20 @@
+<!doctype html><meta charset="utf-8">
+<script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script>
+<script type="module">
+import { createScene } from '/web/scene.mjs';
+const post = (p, b) => fetch(p, { method: 'POST', body: b }).then((r) => { if (!r.ok) throw new Error(p + ' ' + r.status); });
+try {
+  const q = new URLSearchParams(location.search), w = +q.get('w'), h = +q.get('h'), n = +q.get('n'), cw = +q.get('cw'), ch = +q.get('ch'), body = q.get('body') === '1';
+  const s = await createScene({ id: q.get('id'), w, h, base: '/assets', canvas: document.createElement('canvas'), screen: !body });
+  const buf = [new Uint8Array(w * h * 4), new Uint8Array(w * h * 4)]; const gl = s.gl; let sent = Promise.resolve();
+  let clip = body ? null : fetch('/clip/0');
+  for (let f = 0; f < n; f++) {
+    const data = body ? null : new Uint8Array(await (await clip).arrayBuffer());
+    if (!body && f + 1 < n) clip = fetch('/clip/' + (f + 1));
+    s.draw(f, data, cw, ch);
+    const px = buf[f % 2]; gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    await sent; sent = post('/frame/' + f, px);
+  }
+  await sent; await post('/done', JSON.stringify({ renderer: s.renderer, samples: s.samples }));
+} catch (e) { await post('/done', JSON.stringify({ error: String(e?.stack ?? e) })); }
+</script>

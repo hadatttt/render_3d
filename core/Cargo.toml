@@ -1,0 +1,11 @@
+[package]
+name = "mockup"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+jolteon-ir = { path = "../vendor/jolteon/jolteon-ir" }
+jolteon-bvh = { path = "../vendor/jolteon/jolteon-bvh" }
+jolteon-cpu = { path = "../vendor/jolteon/jolteon-cpu" }
+jolteon-dsl = { path = "../vendor/jolteon/jolteon-dsl" }

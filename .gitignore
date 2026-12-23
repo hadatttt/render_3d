@@ -1,0 +1,6 @@
+target/
+node_modules/
+bin/
+results/
+bench/remotion/build/
+*.log
