@@ -26,6 +26,8 @@ node bench/report.mjs results
 
 Thêm `--frames 12 --pairs 1` để thử nhanh. Bài đo ghi từng lượt, dừng giữa chừng thì chạy lại đúng lệnh cũ để làm tiếp.
 
+Kết quả đã đo: [ket-qua](ket-qua/README.md).
+
 ## Khác biệt cần biết
 
 - Lõi Rust có tính thêm bóng khuất (GTAO), Three.js thì không.
