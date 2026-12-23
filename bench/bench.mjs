@@ -40,7 +40,7 @@ function run(variant, scene, mode, pair, work) {
     });
   });
 }
-appendFileSync(join(out, 'env.jsonl'), JSON.stringify({ arch: arch(), cpu: cpus()[0]?.model || read('/proc/cpuinfo').match(/CPU part.*/)?.[0], machine_cpus: cpus().length, bench_cpus: availableParallelism(), ram_mb: Math.round(totalmem() / 1e6), prefix: PREFIX.join(' '), node: process.version, scenes, frames }) + '\n');
+appendFileSync(join(out, 'env.jsonl'), JSON.stringify({ arch: arch(), cpu: (() => { try { return execFileSync('lscpu').toString().match(/^Model name:\s*(.*)$/m)[1]; } catch { return cpus()[0]?.model; } })(), machine_cpus: cpus().length, bench_cpus: availableParallelism(), ram_mb: Math.round(totalmem() / 1e6), prefix: PREFIX.join(' '), node: process.version, scenes, frames }) + '\n');
 let bad = 0;
 for (let pair = first; pair < first + pairs; pair++) for (const scene of scenes) {
   let v = list('variants', 'three,threecache,native,wasm').filter((x) => x !== 'remotion' || scene === 'gs1');

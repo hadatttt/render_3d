@@ -5,6 +5,7 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, statSync } from 
 import { availableParallelism } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { frameReader } from './reader.mjs';
 const here = dirname(fileURLToPath(import.meta.url)), root = resolve(here, '..'), A = join(root, 'assets');
 export const SHOTS = { gs1: [1080, 1920, 150], gs2: [1080, 1080, 180], gs3: [1920, 1080, 240] };
 const CW = 720, CH = 1526, FF = process.env.FFMPEG ?? 'ffmpeg';
@@ -24,7 +25,7 @@ async function three(body) {
   const sink = body ? spawn(native, ['pack', id, A, join(work, 'cache'), String(n)], { stdio: ['pipe', 'inherit', 'inherit'] }) : spawn(encode('rgba', true)[0], encode('rgba', true).slice(1).map(String), { stdio: ['pipe', 'inherit', 'inherit'] });
   const src = body ? null : spawn(decode('rgba')[0], decode('rgba').slice(1).map(String), { stdio: ['ignore', 'pipe', 'inherit'] });
   const size = CW * CH * 4;
-  const next = async () => { const parts = []; let left = size; while (left) { const c = src.stdout.read(Math.min(left, src.stdout.readableLength || left)); if (c) { parts.push(c); left -= c.length; } else { if (src.stdout.readableEnded) throw new Error('clip hết khung'); await new Promise((r) => { const done = () => { src.stdout.off('readable', done); src.stdout.off('end', done); r(); }; src.stdout.once('readable', done); src.stdout.once('end', done); }); } } return parts; };
+  const next = src && frameReader(src.stdout, size);
   let finish; const done = new Promise((r) => (finish = r));
   const types = { '.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript', '.png': 'image/png' };
   const srv = createServer(async (req, res) => {
