@@ -29,6 +29,7 @@ fn main() {
             s.scene.env.preset = EnvPreset::Hdri(jolteon_cpu::env::load_env_image("env.hdr", &std::fs::read(format!("{dir}/env_z.hdr")).unwrap()).unwrap());
             let mut cfg = s.config;
             cfg.width = w as u32; cfg.height = h as u32; cfg.transparent_bg = true; cfg.auto_exposure = false; cfg.exposure_ev = 0.0;
+            cfg.ssilvb_enabled = false; // Three.js khong co bong khuat, tat de hai ben tinh nhu nhau
             cfg.tonemap = ToneMapper::from_str_opt("standard").unwrap();
             let bvh = jolteon_bvh::SceneBvh::build(&s.scene, false, 0);
             let env = BakedEnv::build(&s.scene.env);

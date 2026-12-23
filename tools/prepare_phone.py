@@ -57,5 +57,5 @@ KEEP = {"screen", "cutout_pill_nocolor", "front_glass_bevel_nocolor", "front_gas
 for m in g["materials"]:
     if m["name"] in KEEP or m.get("alphaMode") == "BLEND": continue
     lens = m["name"] in ("hUlRcbieVuIiOXG_nocolor", "EuTsEfyoAnyJIih_nocolor", "ujsvqBWRMnqdwPx_nocolor")
-    nm = m["name"]; m.clear(); m.update({"name": nm, "pbrMetallicRoughness": {"baseColorFactor": [.02, .02, .03, 1] if lens else [.33, .24, .82, 1], "metallicFactor": 0, "roughnessFactor": .2 if lens else .8}})
+    nm, ds = m["name"], m.get("doubleSided", False); m.clear(); m.update({"name": nm, "doubleSided": ds, "pbrMetallicRoughness": {"baseColorFactor": [.02, .02, .03, 1] if lens else [.33, .24, .82, 1], "metallicFactor": 0, "roughnessFactor": .2 if lens else .8}})
 save("phone_clay.glb", g)

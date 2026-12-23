@@ -15,7 +15,7 @@ use crate::sampler::{interleaved_gradient_noise, morton2d, parallel_for_chunks};
 use jolteon_bvh::SceneBvh;
 use jolteon_ir::{
     Camera, CameraProjection, Light, LightKind, Ray, RenderConfig, Scene, Vec2, Vec3, INV_PI,
-    LOBE_ALPHA_MASK, PI,
+    LOBE_ALPHA_BLEND, LOBE_ALPHA_MASK, LOBE_DOUBLE_SIDED, PI,
 };
 
 const RT_RAY_TILE: usize = 32;
@@ -98,6 +98,56 @@ pub fn render_realtime_frame(
 
 /// Zero-allocation in-place Real-Time frame renderer reusing `buf` and `history` scratch buffers.
 /// Uses `16×16` Morton-ordered `BVH4` primary + exact shadow rays, half-res GTAO, and Halton TAA.
+/// render_3d addition: roughness-aware split-sum (Karis analytic DFG, Fdez-Aguera multi-scatter), the
+/// same model three.js uses, so rough edges do not turn white at grazing angles.
+#[inline(always)]
+fn env_brdf(sp: &SurfacePoint, nov: f32) -> (Vec3, Vec3) {
+    let r = sp.roughness;
+    let (rx, ry, rz, rw) = (1.0 - r, 0.0425 - 0.0275 * r, 1.04 - 0.572 * r, 0.022 * r - 0.04);
+    let a004 = (rx * rx).min((-9.28 * nov).exp2()) * rx + ry;
+    let (fa, fb) = (rz - 1.04 * a004, rw + 1.04 * a004);
+    let f0_d = ((sp.ior - 1.0) / (sp.ior + 1.0)).powi(2) * sp.specular_weight;
+    let f0 = Vec3::splat(f0_d) * (1.0 - sp.metalness) + sp.base_color * sp.metalness;
+    let f90 = sp.specular_weight * (1.0 - sp.metalness) + sp.metalness;
+    let single = f0 * fa + Vec3::splat(f90 * fb);
+    let ems = 1.0 - (fa + fb);
+    let favg = f0 + (Vec3::ONE - f0) * 0.047619;
+    let ms = |s: f32, f: f32| s * f / (1.0 - ems * f) * ems;
+    (single, Vec3::new(ms(single.x, favg.x), ms(single.y, favg.y), ms(single.z, favg.z)))
+}
+
+/// render_3d addition: image-based shading of one alpha-blended layer, `None` for culled back faces.
+fn shade_blend_layer(
+    scene: &Scene,
+    env: &BakedEnv,
+    ray: &Ray,
+    tri: &jolteon_bvh::WorldTri,
+    mat: &jolteon_ir::Material,
+    hit: jolteon_bvh::SceneHit,
+) -> Option<(Vec3, f32)> {
+    let geom_n = tri.geom_normal();
+    let front = ray.dir.dot(geom_n) <= 0.0;
+    if !front && (mat.pbr.flags & LOBE_DOUBLE_SIDED) == 0 {
+        return None;
+    }
+    let (n, uv, tan) = tri.interp_shading(scene, hit.u, hit.v);
+    let sp = SurfacePoint::resolve_realtime(mat, &scene.textures, ray.at(hit.t), geom_n, n, tan, uv, front);
+    let wo = (-ray.dir).normalize();
+    let nov = sp.shading_n.dot(wo).clamp(0.01, 1.0);
+    let om5 = (1.0 - nov).powi(5);
+    let r_dir = (-wo).reflect(sp.shading_n);
+    let (f_single, f_multi) = env_brdf(&sp, nov);
+    let irrad = env.eval_irradiance_sh(sp.shading_n) * INV_PI;
+    let diffuse = irrad * sp.base_color * (Vec3::ONE - f_single - f_multi) * (1.0 - sp.metalness);
+    let specular = env.eval_specular_ibl_fast(r_dir, sp.roughness) * f_single + irrad * f_multi;
+    let mut c = sp.emission + (diffuse + specular) * sp.baked_ao;
+    if sp.coat_weight > 1e-3 {
+        let fc = sp.coat_weight * (0.04 + 0.96 * om5);
+        c = c * (1.0 - fc) + env.eval_specular_ibl_fast(r_dir, sp.coat_roughness) * fc;
+    }
+    Some((c, sp.opacity.clamp(0.0, 1.0)))
+}
+
 pub fn render_realtime_frame_into(
     buf: &mut RenderBuffers,
     scene: &Scene,
@@ -203,6 +253,9 @@ pub fn render_realtime_frame_into(
 
                 let mut cur_ray = ray;
                 let mut hit_opt = None;
+                // render_3d: glTF alphaMode BLEND layers in front of the first opaque hit.
+                let mut layer_sum = Vec3::ZERO;
+                let mut layer_trans = 1.0f32;
                 for _ in 0..16 {
                     let Some(h) = intersect_closest_alpha(scene, bvh, &cur_ray, has_alpha_mask) else {
                         break;
@@ -214,6 +267,17 @@ pub fn render_realtime_frame_into(
                             && m_cand.detail.collimated_eyebox_weight(-cur_ray.dir) <= 1e-4)
                     {
                         cur_ray.t_min = h.t + 1.5e-4;
+                        if cur_ray.t_min >= cur_ray.t_max {
+                            break;
+                        }
+                        continue;
+                    }
+                    if (m_cand.pbr.flags & LOBE_ALPHA_BLEND) != 0 {
+                        if let Some((c, a)) = shade_blend_layer(scene, env, &ray, t_cand, m_cand, h) {
+                            layer_sum += c * (a * layer_trans);
+                            layer_trans *= 1.0 - a;
+                        }
+                        cur_ray.t_min = h.t + 1e-5;
                         if cur_ray.t_min >= cur_ray.t_max {
                             break;
                         }
@@ -359,26 +423,17 @@ pub fn render_realtime_frame_into(
                 // Fast Split-Sum MS-IBL + cached L2 SH + baked Hullyeah AO (analytical Karis Ess: 0 LUT init!)
                 let nov = sp.shading_n.dot(wo).clamp(0.01, 1.0);
                 let r_dir = (-wo).reflect(sp.shading_n);
-                let ess = (1.0 - 0.5 * sp.roughness * (1.0 - nov)).clamp(0.15, 1.0);
-                let f_ms = (1.0 / ess - 1.0).min(3.0);
                 let om = 1.0 - nov;
                 let om5 = om * om * om * om * om;
-                let f0_d = ((sp.ior - 1.0) / (sp.ior + 1.0)).powi(2) * sp.specular_weight;
-                let f_diel = f0_d + (1.0 - f0_d) * om5;
-                let f_spec = if sp.metalness > 1e-3 {
-                    fresnel_f82_tint(nov, sp.base_color, sp.specular_color) * sp.metalness
-                        + Vec3::splat(f_diel) * (1.0 - sp.metalness)
-                } else {
-                    Vec3::splat(f_diel)
-                };
                 let irrad_n = env.eval_irradiance_sh(sp.shading_n);
                 let spec_env = if sp.roughness >= 0.85 {
                     irrad_n * INV_PI
                 } else {
                     env.eval_specular_ibl_fast(r_dir, sp.roughness)
                 };
-                let spec_ibl = spec_env * f_spec * (ess + f_ms * 0.5);
-                let kd = (Vec3::ONE - f_spec) * (1.0 - sp.metalness) * (1.0 - sp.transmission_weight);
+                let (f_single, f_multi) = env_brdf(&sp, nov);
+                let spec_ibl = spec_env * f_single + irrad_n * f_multi * INV_PI;
+                let kd = (Vec3::ONE - f_single - f_multi) * (1.0 - sp.metalness) * (1.0 - sp.transmission_weight);
                 let diff_ibl = irrad_n * sp.base_color * kd * INV_PI;
                 let sheen_ibl = if sp.fuzz_weight > 1e-3 {
                     let rim = om * om * om;
@@ -405,7 +460,12 @@ pub fn render_realtime_frame_into(
                         beauty[column] = bg * ratio;
                     }
                 } else {
-                    beauty[column] = direct + ibl;
+                    let mut c = direct + ibl;
+                    if sp.coat_weight > 1e-3 {
+                        let fc = sp.coat_weight * (0.04 + 0.96 * om5);
+                        c = c * (1.0 - fc) + env.eval_specular_ibl_fast(r_dir, sp.coat_roughness) * fc;
+                    }
+                    beauty[column] = layer_sum + c * layer_trans;
                 }
             }
         }

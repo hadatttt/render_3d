@@ -31,7 +31,6 @@ Kết quả đã đo: [ket-qua](ket-qua/README.md).
 
 ## Khác biệt cần biết
 
-- Lõi Rust có tính thêm bóng khuất (GTAO), Three.js thì không.
 - Three.js khử răng cưa bằng MSAA 4x; lõi Rust dùng FXAA cho thân máy và tính độ phủ cho mép màn hình.
 
 Mô hình điện thoại: "iPhone 15 Pro Max" của Polyman_3D, giấy phép [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), đã chỉnh bằng `tools/prepare_phone.py` (đổi tỷ lệ, bỏ bớt bộ UV phụ, thêm bản vỏ Clay). Đây không phải tài sản chính thức của Apple.
