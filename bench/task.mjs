@@ -35,7 +35,7 @@ async function three(body) {
       for await (const c of req) if (!sink.stdin.write(c)) await new Promise((r) => sink.stdin.once('drain', r));
       return res.end();
     }
-    if (p.startsWith('/clip/')) { const b = await next(); res.writeHead(200, { 'content-length': size }); for (const c of b) res.write(c); return res.end(); }
+    if (p.startsWith('/clip/')) { const b = await next(); res.writeHead(200, { 'content-length': size, 'cache-control': 'no-store' }); for (const c of b) res.write(c); return res.end(); }
     const mods = [join(here, 'node_modules'), join(root, 'node_modules')].find((d) => existsSync(join(d, 'three')));
     const file = p.startsWith('/three/') ? join(mods, p) : p.startsWith('/assets/') ? join(root, p) : p.startsWith('/web/') ? join(here, p) : join(here, 'web/index.html');
     if (p.includes('..') || !existsSync(file) || !statSync(file).isFile()) { res.writeHead(404); return res.end(); }
